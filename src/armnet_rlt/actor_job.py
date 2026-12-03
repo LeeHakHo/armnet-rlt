@@ -526,7 +526,8 @@ def run(ctx: Context) -> dict[str, Any]:
         action_noise_std=args.get("action_noise_std"),
         action_noise_seed=int(args.get("action_noise_seed", 0)),
         frozen_eval=frozen_artifact is not None,
-        eval_include_base=_as_bool(args.get("eval_include_base"), False),
+        eval_include_base=_as_bool(args.get("eval_include_base"), False)
+        and not _as_bool(args.get("base_only"), False),
         collect=_as_bool(args.get("collect"), False),
         base_only=_as_bool(args.get("base_only"), False),
         base_exploration_scale=float(args.get("base_exploration_scale", 0.0)),
@@ -569,6 +570,7 @@ def run(ctx: Context) -> dict[str, Any]:
     include_base = bool(
         frozen_artifact is not None
         and _as_bool(args.get("eval_include_base"), False)
+        and not _as_bool(args.get("base_only"), False)
     )
     total_rollouts = (
         requested_rollouts * (2 if include_base else 1)

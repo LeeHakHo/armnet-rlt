@@ -47,6 +47,12 @@ def test_frozen_eval_can_skip_base() -> None:
     assert result["eval_include_base"] is False
 
 
+def test_base_only_eval_is_not_paired() -> None:
+    result = build_job_args(_args(base_only=True))
+    assert result["base_only"] is True
+    assert result["eval_include_base"] is False
+
+
 @pytest.mark.parametrize(
     "field",
     ["checkpoint_dir", "frozen_rlt_checkpoint"],

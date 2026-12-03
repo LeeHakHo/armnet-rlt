@@ -177,9 +177,10 @@ def test_online_dsrl_actor_builds_the_learner_network(
     assert built["predicted_action_len"] == learner.predicted_action_len
 
 
+@pytest.mark.parametrize("base_only", [False, True])
 @pytest.mark.parametrize("remote", [False, True])
 def test_frozen_eval_needs_no_learner_and_pairs_scenes(
-    monkeypatch, tmp_path: Path, remote: bool
+    monkeypatch, tmp_path: Path, remote: bool, base_only: bool
 ) -> None:
     openpi = tmp_path / "openpi"
     (openpi / "params").mkdir(parents=True)
@@ -229,6 +230,7 @@ def test_frozen_eval_needs_no_learner_and_pairs_scenes(
             "eval_include_base": True,
             "exploration_scale": 0.0,
             "num_rollouts": 3,
+            "base_only": base_only,
             **({"remote_policy_host": "policy.example"} if remote else {}),
         },
         cell=cell,
@@ -246,12 +248,13 @@ def test_frozen_eval_needs_no_learner_and_pairs_scenes(
 
     assert actor_job.run(ctx) == {"status": "frozen-ok"}
     assert captured["cfg"].frozen_eval is True
-    assert captured["cfg"].eval_include_base is True
+    # --base-only runs each scene once with the base policy, unpaired.
+    assert captured["cfg"].eval_include_base is (not base_only)
     # A remote policy needs no checkpoint on the cell.
     assert captured["cfg"].checkpoint_dir == ("" if remote else str(openpi))
     operator = captured["kwargs"]["operator"]
-    assert operator.rollout_total == 6
-    assert operator._variation_repeat == 2
+    assert operator.rollout_total == (3 if base_only else 6)
+    assert operator._variation_repeat == (1 if base_only else 2)
     transport = captured["kwargs"]["transport"]
     assert transport.artifact["learner_step"] == 500
 

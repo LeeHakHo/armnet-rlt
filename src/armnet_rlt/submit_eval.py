@@ -249,7 +249,9 @@ def build_job_args(args: argparse.Namespace) -> dict[str, Any]:
         ),
         "language_instruction": args.language_instruction,
         "num_rollouts": int(args.num_rollouts),
-        "eval_include_base": bool(args.include_base),
+        # --base-only runs each scene once with the base policy, never paired.
+        "eval_include_base": bool(args.include_base)
+        and not bool(getattr(args, "base_only", False)),
         "collect": bool(getattr(args, "collect", False)),
         "exploration_scale": float(getattr(args, "exploration_scale", 0.0)),
         "base_only": bool(getattr(args, "base_only", False)),
