@@ -87,3 +87,42 @@ def test_episode_without_a_scene_is_left_unchanged(capsys) -> None:
     dense_reward.shape(episode, None, scene=None)
     assert float(episode[0]["reward"]) == 1.0
     assert "rewards unchanged" in capsys.readouterr().out
+
+
+def _shaped(poses, scene):
+    episode = [
+        {"next_proprioception": torch.tensor(p, dtype=torch.float32), "reward": torch.tensor(-1.0)}
+        for p in poses
+    ]
+    dense_reward.shape(episode, scene=scene)
+    return np.array([float(t["reward"]) for t in episode])
+
+
+def test_shape_replaces_the_reward_with_the_paper_terms(monkeypatch) -> None:
+    monkeypatch.setenv("DENSE_ALPHA", "2.0")
+    monkeypatch.setenv("DENSE_TRIP", "4.0")
+    monkeypatch.setenv("DENSE_PRESS", "3.0")
+    poses = [REST, [10, -40, 50, 60, 5, 20]]
+    gaps = dense_reward.distance(np.array(poses), 0.6, 1)
+    base = {"rail": 0.6, "cell": 1}
+    np.testing.assert_allclose(_shaped(poses, {**base, "success": False, "tripped": False}), -2.0 * gaps, atol=1e-5)
+    np.testing.assert_allclose(
+        _shaped(poses, {**base, "success": True, "tripped": False}), -2.0 * gaps + [0.0, 3.0], atol=1e-5
+    )
+    np.testing.assert_allclose(
+        _shaped(poses, {**base, "success": False, "tripped": True}), -2.0 * gaps + [0.0, -4.0], atol=1e-5
+    )
+
+
+def test_episode_outcome_reads_the_actor_labels() -> None:
+    from armnet_rlt.learner import _episode_outcome
+
+    def episode(reward, trip):
+        return [
+            {"done": torch.tensor(0.0), "reward": torch.tensor(0.0), "safety_trip": torch.tensor(trip)},
+            {"done": torch.tensor(1.0), "reward": torch.tensor(reward), "safety_trip": torch.tensor(trip)},
+        ]
+
+    assert _episode_outcome(episode(1.0, 0.0)) == {"success": True, "tripped": False}
+    assert _episode_outcome(episode(0.0, 0.0)) == {"success": False, "tripped": False}
+    assert _episode_outcome(episode(-1.0, 1.0)) == {"success": False, "tripped": True}

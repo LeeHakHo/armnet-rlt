@@ -1,0 +1,14 @@
+top at rail 0.7: dx=-47.5 dy=+1.6 scale=1.004 rot=-10.5 matches=240 -> off
+top brightness cell-01 103 / cell-03 122
+front at rail 0.7: dx=-16.9 dy=+5.1 scale=0.983 rot=-2.1 matches=39 -> off
+front brightness cell-01 121 / cell-03 136
+start joints cell-01 minus cell-03 at rail 0.70: -1.0 +1.2 -1.4 +0.9 -6.5 +8.0
+cell-01 rail 0.60 vs cell-03 rail 0.7: top diff 44.58
+cell-01 rail 0.65 vs cell-03 rail 0.7: top diff 44.16
+cell-01 rail 0.70 vs cell-03 rail 0.7: top diff 43.92
+cell-01 rail 0.75 vs cell-03 rail 0.7: top diff 44.11
+cell-01 rail 0.80 vs cell-03 rail 0.7: top diff 44.85
+cell-03 rail 0.65 vs cell-03 rail 0.7: top diff 2.75
+cell-03 rail 0.75 vs cell-03 rail 0.7: top diff 2.98
+camera: views differ; old per-cell aim cell-03=top.tilt=0.1661;cell-01=top.pan=0.405,top.tilt=0.175
+rail: cell-01 closest to cell-03 0.7 at 0.70 (spread 0.9); same range on both cells (0.65-0.75)

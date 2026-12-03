@@ -201,6 +201,10 @@ class Pi05LoRAPolicy(OpenPIRLTPolicy):
         """A base checkpoint (fresh adapters) or a LoRA ``pretrained_model`` directory."""
         import jax
         from flax import nnx
+
+        from armnet_rlt.openpi_rlt import _install_training_stubs
+
+        _install_training_stubs()
         from openpi.policies.policy_config import create_trained_policy
 
         base_dir, lora_file, saved_config = resolve_checkpoint(checkpoint)

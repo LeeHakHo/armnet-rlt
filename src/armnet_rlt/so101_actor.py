@@ -984,6 +984,42 @@ def record_rollout_frame(
         )
 
 
+def record_after_success(
+    ctx: Any,
+    cfg: Any,
+    frame_writer: Any,
+    telemetry: Any,
+    robot: Any,
+    recording: dict[str, Any],
+    *,
+    task: str,
+    period_s: float,
+) -> None:
+    """Record ``post_success_record_s`` (default 0.5 s) of frames after the cell reports
+    a success, with the arm left at its last command and no policy calls."""
+    seconds = float(_field(cfg, "post_success_record_s", 0.5))
+    if frame_writer is None or recording["last_action"] is None or seconds <= 0:
+        return
+    last_requested, last_actual = recording["last_action"]
+    for _ in range(max(1, round(seconds / period_s))):
+        tick = time.perf_counter()
+        try:
+            obs = robot.get_observation()
+        except Exception as exc:  # noqa: BLE001 - the episode is already scored
+            print(f"[recording] stopped the post-success frames: {exc}", flush=True)
+            return
+        record_rollout_frame(
+            ctx, cfg, frame_writer, telemetry, raw_obs=obs,
+            requested_action=last_requested, actual_action=last_actual,
+            task=task, frame_index=recording["frames"], period_s=period_s,
+            tick=tick, action_write_s=0.0,
+        )
+        recording["frames"] += 1
+        remaining = period_s - (time.perf_counter() - tick)
+        if remaining > 0:
+            time.sleep(remaining)
+
+
 def finish_rollout_recording(
     ctx: Any,
     eval_dataset: Any,
@@ -1437,6 +1473,11 @@ def run_actor(
                     action_deviation_by_joint=tuple(
                         float(value) for value in mean_by_joint
                     ),
+                    press_frame=(
+                        recording["frames"]
+                        if outcome is EpisodeOutcome.SUCCESS
+                        else None
+                    ),
                 )
                 interaction = _serialize_interaction(record)
                 transport.send_episode(payload, interaction)
@@ -1466,6 +1507,16 @@ def run_actor(
                         rollout_index=rerun_rollout_index,
                         variant=rerun_variant,
                         kind=rerun_kind,
+                    )
+                if outcome is EpisodeOutcome.SUCCESS:
+                    record_after_success(
+                        ctx, cfg, frame_writer, telemetry, robot, recording,
+                        task=(
+                            instruction
+                            if not frozen_eval
+                            else f"{instruction} [{policy_variant}]"
+                        ),
+                        period_s=period_s,
                     )
                 operator.on_episode_end(state_machine.episode_ctx.outcome)
                 if eval_dataset is not None and frame_writer is not None:

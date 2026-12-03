@@ -293,6 +293,7 @@ def _run_lerobot(ctx: Context, cell_id: str) -> dict[str, Any]:
         ),
         command_fps=int(args.get("command_fps", 20)),
         episode_timeout_s=float(args.get("episode_timeout_s", 30.0)),
+        post_success_record_s=float(args.get("post_success_record_s", 0.5)),
         n_action_steps=int(args.get("n_action_steps", 0)),
         temporal_ensemble_coeff=(
             float(args["temporal_ensemble_coeff"])
@@ -515,6 +516,7 @@ def run(ctx: Context) -> dict[str, Any]:
         language_instruction=instruction,
         seed=int(args.get("seed", 42)),
         episode_timeout_s=float(args.get("episode_timeout_s", 30.0)),
+        post_success_record_s=float(args.get("post_success_record_s", 0.5)),
         policy_fps=int(args.get("policy_fps", 20)),
         command_fps=int(args.get("command_fps", 20)),
         exploration_correlation=float(

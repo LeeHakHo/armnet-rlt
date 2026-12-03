@@ -38,6 +38,8 @@ class EpisodeRecord:
     action_deviation_mean: float = 0.0
     action_deviation_max: float = 0.0
     action_deviation_by_joint: tuple[float, ...] = ()
+    # First recorded frame after the cell reported the success; None otherwise.
+    press_frame: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

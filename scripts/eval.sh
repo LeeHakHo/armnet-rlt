@@ -37,10 +37,13 @@ cleanup() {
   local status=$?
   kill "${EVAL_PIDS[@]}" 2>/dev/null || true
   [ -z "$EVAL_JOB_LOG" ] || stop_cell_job "$EVAL_JOB_LOG"
+  front_stop
   exit $status
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+mkdir -p "$DATA/logs"
+front_start "$DATA/logs/eval-front-$FRONT_PORT.log"
 
 if [ -f "$TARGET/config.json" ]; then
   CKPT=$(cd "$TARGET" && pwd)

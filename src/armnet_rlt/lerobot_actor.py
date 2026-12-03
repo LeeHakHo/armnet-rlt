@@ -34,6 +34,7 @@ from armnet_rlt.so101_actor import (
     open_rollout_recording,
     parse_action_noise_std,
     call_while_recording,
+    record_after_success,
     record_rollout_frame,
     robot_action,
 )
@@ -607,6 +608,7 @@ def run_lerobot_actor(
                     wrong_button_penalty=wrong_button_penalty,
                     command_ticks=command_ticks,
                     hardware_clamp_steps=hardware_clamp_steps,
+                    press_frame=recording["frames"] if success else None,
                 )
                 if not eval_only:
                     transport.send_episode(payload, _serialize_interaction(record))
@@ -621,6 +623,11 @@ def run_lerobot_actor(
                     record_outcome(success)
                 completed += 1
                 successes += int(success)
+                if success:
+                    record_after_success(
+                        ctx, cfg, frame_writer, telemetry, robot, recording,
+                        task=instruction, period_s=period_s,
+                    )
                 operator.on_episode_end(outcome)
                 if eval_dataset is not None and frame_writer is not None:
                     from armnet_rlt.dataset_recording import save_episode

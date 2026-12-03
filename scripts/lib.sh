@@ -7,7 +7,8 @@
 #   RLT_AUTH_SECRET   Armnet secret with RLT_LEARNER_AUTH_TOKEN (default armnet-rlt-auth)
 #   RLT_HF_SECRET     Armnet secret with HF_TOKEN (default huggingface-token)
 #   PUBLIC_HOST       your own TLS ingress instead of ngrok; then also TLS_CERT, TLS_KEY,
-#                     PUBLIC_LEARNER_PORT (443) and PUBLIC_POLICY_PORT (8443)
+#                     PUBLIC_PORT (443) and FRONT_PORT (50050); PUBLIC_POLICY_PORT gives
+#                     the policy server its own port
 #   LEARNER_PORT, POLICY_PORT   local ports (50051, 50052)
 #   WANDB_PROJECT     log learners to this Weights & Biases project
 #   RECORD_REPO       <hf user or org>/<prefix> (setup.sh: <your user>/armnet): the cell
@@ -70,17 +71,43 @@ log() { echo "[$(basename "$0" .sh) $(date -u +%H:%M:%S)] $*"; }
 die() { log "$*"; exit 1; }
 py() { "${UVRUN[@]}" python - "$@"; }
 
-# Tunnel flags for the learner (cell -> learner) and the policy server (cell -> policy).
+# With PUBLIC_HOST the cell reaches the learner and the policy server at one address: the
+# front (rlt-local front) on FRONT_PORT, published as PUBLIC_HOST:PUBLIC_PORT (443).
+# PUBLIC_POLICY_PORT gives the policy server its own address instead.
+FRONT_PORT=${FRONT_PORT:-50050}
+PUBLIC_PORT=${PUBLIC_PORT:-443}
+FRONT=() FRONT_PID=""
 if [ -n "${PUBLIC_HOST:-}" ]; then
   : "${TLS_CERT:?PUBLIC_HOST needs TLS_CERT}" "${TLS_KEY:?PUBLIC_HOST needs TLS_KEY}"
-  LEARNER_TUNNEL="--tunnel none --public-endpoint $PUBLIC_HOST:${PUBLIC_LEARNER_PORT:-443} --port $LEARNER_PORT --tls-cert $TLS_CERT --tls-key $TLS_KEY"
-  POLICY_TUNNEL="--tunnel none --public-endpoint $PUBLIC_HOST:${PUBLIC_POLICY_PORT:-8443} --port $POLICY_PORT --tls-cert $TLS_CERT --tls-key $TLS_KEY"
-  STEERING="--steering-from-learner 127.0.0.1:$LEARNER_PORT --steering-learner-tls-name $PUBLIC_HOST"
+  if [ -n "${PUBLIC_POLICY_PORT:-}" ]; then
+    LEARNER_TUNNEL="--tunnel none --public-endpoint $PUBLIC_HOST:$PUBLIC_PORT --port $LEARNER_PORT --tls-cert $TLS_CERT --tls-key $TLS_KEY"
+    POLICY_TUNNEL="--tunnel none --public-endpoint $PUBLIC_HOST:$PUBLIC_POLICY_PORT --port $POLICY_PORT --tls-cert $TLS_CERT --tls-key $TLS_KEY"
+    STEERING="--steering-from-learner 127.0.0.1:$LEARNER_PORT --steering-learner-tls-name $PUBLIC_HOST"
+  else
+    FRONT=($LEARNER_BIN/rlt-local front --port $FRONT_PORT --learner-port $LEARNER_PORT --policy-port $POLICY_PORT
+      --tunnel none --public-endpoint "$PUBLIC_HOST:$PUBLIC_PORT" --tls-cert "$TLS_CERT" --tls-key "$TLS_KEY")
+    LEARNER_TUNNEL="--tunnel none --public-endpoint $PUBLIC_HOST:$PUBLIC_PORT --public-endpoint-tls --port $LEARNER_PORT"
+    POLICY_TUNNEL="--tunnel none --public-endpoint $PUBLIC_HOST:$PUBLIC_PORT --public-endpoint-tls --port $POLICY_PORT"
+    STEERING="--steering-from-learner 127.0.0.1:$LEARNER_PORT"
+  fi
 else
   LEARNER_TUNNEL="--tunnel ngrok-tcp --port $LEARNER_PORT"
   POLICY_TUNNEL="--tunnel ngrok --port $POLICY_PORT"
   STEERING="--steering-from-learner 127.0.0.1:$LEARNER_PORT"
 fi
+
+# Starts the front (when PUBLIC_HOST has one address); front_stop stops it.
+front_start() {  # <log>
+  [ ${#FRONT[@]} -gt 0 ] || return 0
+  "${FRONT[@]}" > "$1" 2>&1 &
+  FRONT_PID=$!
+  wait_for $FRONT_PID "$1" "\[RLT\] front " front
+  log "cell endpoint $PUBLIC_HOST:$PUBLIC_PORT (front on $FRONT_PORT)"
+}
+front_stop() {
+  [ -z "$FRONT_PID" ] || { kill "$FRONT_PID" 2>/dev/null || true; wait "$FRONT_PID" 2>/dev/null || true; }
+  FRONT_PID=""
+}
 
 # Common actor flags in ACTOR: fixed scene (rail 0.7, light 30), 30 s episodes,
 # no recording, policy on your GPU.
@@ -196,6 +223,7 @@ RL_SERVER=()
 # Freezes step STEP of an rlt/dsrl run, uploads it, and prints its volume path.
 freeze_rlt() {  # <run> <step>
   local dir; dir=$(printf step_%06d "$2")
+  if [ -f "$DATA/tasks/$CONFIG/frozen/$1/$dir.pt" ]; then echo "volume://rlt/frozen/$CONFIG/$1/$dir/frozen_actor.pt"; return 0; fi
   "${UVRUN[@]}" rlt-freeze-checkpoint --local --config-name "$CONFIG" --run-id "$1" --step "$2" \
     --output "$DATA/tasks/$CONFIG/frozen/$1/$dir.pt" \
     --armnet-volume-path "rlt/frozen/$CONFIG/$1/$dir/frozen_actor.pt" --overwrite >&2 \
@@ -218,7 +246,7 @@ for line in sys.stdin:
         r = json.loads(line.split(tag, 1)[1])
     except ValueError:
         continue
-    if r.get("policy_variant") == "base":
+    if r.get("policy_variant") == "base" and sys.argv[3] != "1":
         continue
     v = r.get("variation") or {}
     c = "%s %s" % (v.get("condition") or default, v.get("seed", -1))
@@ -227,7 +255,7 @@ for line in sys.stdin:
     total += 1
 print(total)
 for c, (n, s, t) in counts.items():
-    print(c, n, s, t)' "$2" "$3"
+    print(c, n, s, t)' "$2" "$3" "$(case $1 in *pi05-base*) echo 1 ;; *) echo 0 ;; esac)"
 }
 
 # Runs the evaluation protocol on one checkpoint and prints its summary, in one cell job
@@ -251,7 +279,7 @@ eval_checkpoint() {  # <kind> <checkpoint> <label> <base or learner key>
   local id=$EVAL_ID_ROLLOUTS ood=$EVAL_OOD_ROLLOUTS
   mkdir -p "$out"
   if [ "$kind" = lerobot ]; then
-    server=($LEROBOT_BIN/rlt-local policy-server $GPU_ARG --config-name eval --policy-type lerobot
+    server=($LEROBOT_BIN/rlt-local policy-server $GPU_ARG --config-name eval --policy-type lerobot --n-action-steps 10
       --checkpoint "$ckpt" $POLICY_TUNNEL)
     [ -z "$extra" ] && server+=($STEERING)
   elif [ "$kind" = pi05bc ]; then
@@ -351,7 +379,7 @@ eval_checkpoint() {  # <kind> <checkpoint> <label> <base or learner key>
       else
         "${UVRUN[@]}" rlt-submit-eval "${ACTOR[@]}" "${seeded[@]}" --config-name "$CONFIG" \
           --checkpoint-dir "$CELL_CHECKPOINT" --frozen-rlt-checkpoint "$ckpt" \
-          --num-rollouts "$((n - done))" --no-include-base > "$EVAL_JOB_LOG" 2>&1 || true
+          --num-rollouts "$((n - done))" $(case $label in *pi05-base*) echo --base-only ;; *) echo --no-include-base ;; esac) > "$EVAL_JOB_LOG" 2>&1 || true
       fi
       stop_cell_job "$EVAL_JOB_LOG"; EVAL_JOB_LOG=""
       sleep 5

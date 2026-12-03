@@ -1,0 +1,11 @@
+dit-base /scr/hyeonhoo/code/armnet-rlt/experiment-data/dit/demo-multi_task_dit-s20000/checkpoints/020000/pretrained_model -
+dsrl-c03-day-ep100 c27-dsrl-c03-day 73670
+dsrl-c01-ep100 c27-dsrl-c01 58910
+dsrl-c03-ep100 c27-dsrl-c03 63890
+dsrl-c01-ep400 c27-dsrl-c01 224930
+dsrl-c03-ep400 c27-dsrl-c03 220070
+dsrl-c01-ep800 c27-dsrl-c01 398830
+dsrl-c03-ep800 c27-dsrl-c03 381320
+dsrl-c01-ep400-rep c27-dsrl-c01 224930
+dsrl-c03-ep400-rep c27-dsrl-c03 220070
+dsrl-c03-day-ep100-rep c27-dsrl-c03-day 73670

@@ -609,6 +609,17 @@ def _replayed(payload: bytes, seen: set[bytes] | None) -> bool:
     return False
 
 
+def _episode_outcome(episode: list[dict[str, Tensor]]) -> dict[str, bool]:
+    """``success`` (done with a positive reward, no trip) and ``tripped`` of an
+    episode as the actor sent it."""
+    if not episode:
+        return {"success": False, "tripped": False}
+    last = episode[-1]
+    tripped = bool(float(last.get("safety_trip", 0.0)))
+    success = bool(float(last["done"])) and float(last["reward"]) > 0 and not tripped
+    return {"success": success, "tripped": tripped}
+
+
 def _drain_online_transitions(
     queue: Queue,
     replay_buffer: deque[dict[str, Tensor]],
@@ -633,6 +644,7 @@ def _drain_online_transitions(
         wire = bytes_to_transitions(payload)
         packed = wire[0]["state"].get("episode_frames") if wire else None
         episode = [_transition_fields(transition) for transition in wire]
+        outcome = _episode_outcome(episode)
         if relabel is not None:
             relabel(episode)
         if reward_plugin is not None:
@@ -642,7 +654,7 @@ def _drain_online_transitions(
             scene = None
             if raw_scene is not None:
                 rail, cell = (float(v) for v in torch.as_tensor(raw_scene).reshape(-1)[:2])
-                scene = {"rail": rail, "cell": int(cell)}
+                scene = {"rail": rail, "cell": int(cell), **outcome}
             reward_plugin(
                 episode,
                 unpack_episode_frames(packed) if packed is not None else None,

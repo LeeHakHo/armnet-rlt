@@ -49,3 +49,30 @@ def test_call_while_recording_raises_the_call_error() -> None:
 
     with pytest.raises(RuntimeError, match="server down"):
         actor.call_while_recording(boom, 0.05, lambda: None)
+
+
+def test_record_after_success_records_half_a_second_with_the_last_action(monkeypatch) -> None:
+    clock = {"now": 50.0}
+    monkeypatch.setattr(actor.time, "perf_counter", lambda: clock["now"])
+    monkeypatch.setattr(actor.time, "sleep", lambda s: clock.__setitem__("now", clock["now"] + s))
+    ctx = SimpleNamespace(cell=SimpleNamespace(record_frame=lambda: None))
+    writer = Writer()
+    writer.episode_start = 40.0
+    writer.frame_times = []
+    actions = []
+    writer.submit_observation = lambda obs, action, task: actions.append(action)
+    robot = SimpleNamespace(get_observation=lambda: {})
+    recording = {"frames": 200, "last_action": ({"a": 1.0}, {"a": 0.9})}
+    actor.record_after_success(ctx, {}, writer, None, robot, recording, task="t", period_s=0.05)
+    assert recording["frames"] == 210
+    assert actions == [{"a": 0.9}] * 10
+    assert writer.frame_times[0] == 10.0
+
+
+def test_record_after_success_off_or_without_a_recording() -> None:
+    robot = SimpleNamespace(get_observation=lambda: {})
+    recording = {"frames": 5, "last_action": ({}, {})}
+    actor.record_after_success(None, {"post_success_record_s": 0.0}, Writer(), None, robot, recording,
+                               task="t", period_s=0.05)
+    actor.record_after_success(None, {}, None, None, robot, recording, task="t", period_s=0.05)
+    assert recording["frames"] == 5

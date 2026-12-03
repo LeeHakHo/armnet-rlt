@@ -1,0 +1,4 @@
+cell-01 dsrl c27-dsrl-c01
+cell-03 dsrl c27-dsrl-c03
+cell-03 dsrl c27-dsrl-c03-day
+cell-01 dsrl c27-dsrl-c01-day

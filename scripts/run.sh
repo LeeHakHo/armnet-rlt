@@ -38,8 +38,9 @@
 #   --reward-plugin M:F    rlt/dsrl: rewrite each episode's rewards with function F of
 #                          module M, given its camera frames (the actor sends them), e.g.
 #                          armnet_rlt.robometer_reward:shape (see that module)
-#   --dense-reward         rlt/dsrl: add the forward-kinematics distance to the button to
-#                          every transition (armnet_rlt.dense_reward; DENSE_ALPHA, default 0.2)
+#   --dense-reward         rlt/dsrl: reward -alpha*|tip - button| - gamma*trip + R*press for
+#                          every transition (armnet_rlt.dense_reward; DENSE_ALPHA 1.0,
+#                          DENSE_TRIP 5.0, DENSE_PRESS 1.0)
 #   --learner-args "..."   extra learner flags (rlt-local online / lerobot-streaming-bc)
 #   --actor-args "..."     extra rlt-submit-actor flags
 #   --leaderboard NAME     after the last evaluation, submit the run to the leaderboard as
@@ -104,10 +105,12 @@ cleanup() {
   kill "${PIDS[@]}" "${EVAL_PIDS[@]}" $SERVER_PID 2>/dev/null || true
   [ -z "$ACTOR_LOG" ] || stop_cell_job "$ACTOR_LOG"
   [ -z "$EVAL_JOB_LOG" ] || stop_cell_job "$EVAL_JOB_LOG"
+  front_stop
   exit $status
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+front_start "$LOGS/front.log"
 
 if [ "$METHOD" = dit ]; then
   BIN=$LEROBOT_BIN
@@ -127,7 +130,7 @@ if [ "$METHOD" = dit ]; then
     fi
   fi
   log "dit run $RUN from $POLICY"
-  SERVER=($BIN/rlt-local policy-server $GPU_ARG --config-name eval --policy-type lerobot
+  SERVER=($BIN/rlt-local policy-server $GPU_ARG --config-name eval --policy-type lerobot --n-action-steps 10
     --checkpoint "$POLICY" --seed "$SEED" $STEERING $POLICY_TUNNEL)
   # run.sh stops the learner after the last evaluation; the step cap is never reached.
   $BIN/rlt-local lerobot-streaming-bc $GPU_ARG --run-id "$RUN" --seed "$SEED" --policy-path "$POLICY" \

@@ -7,12 +7,15 @@ p_t is the gripper tip (``gripper_frame_link`` of so101_new_calib.urdf) from the
 state in degrees, b the green button, linear in the commanded rail position with
 per-cell constants fitted to the tip position at the end of successful episodes
 (2,618 successes of the ID and OOD rollout datasets; median residual 1.2-1.4 cm).
-The plugin adds the distance term to every transition, using the joint state the
-transition ends in; the trip and press terms are the algorithm's own reward.
-``reward`` computes all three terms for a world model's predicted joint states.
+The plugin replaces every transition's reward with r_t, using the joint state the
+transition ends in; the press term is on the last transition of a success, the trip
+term on the last transition of a safety trip. ``reward`` computes the same terms for a
+world model's predicted joint states.
 
 Environment:
-  DENSE_ALPHA   weight of the distance term, per metre (0.2)
+  DENSE_ALPHA   weight of the distance term, per metre (1.0)
+  DENSE_TRIP    gamma, the trip penalty (5.0)
+  DENSE_PRESS   R, the press reward (1.0)
 """
 
 from __future__ import annotations
@@ -98,6 +101,15 @@ def distance(joints_deg, rail: float, cell: str | int) -> np.ndarray:
     return np.linalg.norm(tip_position(joints_deg) - button_position(rail, cell), axis=-1)
 
 
+def weights() -> tuple[float, float, float]:
+    """(alpha, gamma, R) from DENSE_ALPHA, DENSE_TRIP and DENSE_PRESS."""
+    return (
+        float(os.environ.get("DENSE_ALPHA", 1.0)),
+        float(os.environ.get("DENSE_TRIP", 5.0)),
+        float(os.environ.get("DENSE_PRESS", 1.0)),
+    )
+
+
 def reward(
     joints_deg,
     rail: float,
@@ -106,11 +118,14 @@ def reward(
     pressed=False,
     tripped=False,
     alpha: float | None = None,
-    gamma: float = 1.0,
-    press_reward: float = 1.0,
+    gamma: float | None = None,
+    press_reward: float | None = None,
 ) -> np.ndarray:
     """All three terms, per step, for joint states ``(..., >=5)``."""
-    alpha = float(os.environ.get("DENSE_ALPHA", 0.2)) if alpha is None else alpha
+    default_alpha, default_gamma, default_press = weights()
+    alpha = default_alpha if alpha is None else alpha
+    gamma = default_gamma if gamma is None else gamma
+    press_reward = default_press if press_reward is None else press_reward
     return (
         -alpha * distance(joints_deg, rail, cell)
         - gamma * np.asarray(tripped, dtype=np.float64)
@@ -119,14 +134,22 @@ def reward(
 
 
 def shape(episode: list[dict[str, torch.Tensor]], frames=None, scene: dict | None = None) -> None:
-    """Adds ``-alpha * distance`` of each transition's end state to its reward."""
+    """Sets every transition's reward to r_t. ``scene`` holds rail, cell and the
+    episode's outcome (``success``, ``tripped``)."""
     if not episode:
         return
     if not scene or scene.get("rail") is None or scene.get("cell") is None:
         print("[dense-reward] no rail or cell for this episode; rewards unchanged", flush=True)
         return
-    alpha = float(os.environ.get("DENSE_ALPHA", 0.2))
     joints = torch.stack([fields["next_proprioception"] for fields in episode]).numpy()
-    gaps = distance(joints, float(scene["rail"]), scene["cell"])
-    for fields, gap in zip(episode, gaps):
-        fields["reward"] = fields["reward"] + torch.tensor(-alpha * float(gap), dtype=torch.float32)
+    last = np.arange(len(episode)) == len(episode) - 1
+    tripped = bool(scene.get("tripped", False))
+    values = reward(
+        joints,
+        float(scene["rail"]),
+        scene["cell"],
+        pressed=last & bool(scene.get("success", False)) & (not tripped),
+        tripped=last & tripped,
+    )
+    for fields, value in zip(episode, values):
+        fields["reward"] = torch.tensor(float(value), dtype=torch.float32)
